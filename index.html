@@ -325,6 +325,27 @@ h1,h2,h3{font-family:var(--font-display);line-height:1.15;margin:0}
 .pv-info strong{color:var(--navy);font-weight:900;font-size:1.02rem;overflow-wrap:anywhere}
 .pv-info span{color:var(--navy);font-weight:900;white-space:nowrap}
 .pv-close{position:absolute;right:10px;top:10px;z-index:1}
+/* Vista de la cotización en pantalla (para navegadores que no abren ni descargan PDF, como el de Instagram) */
+.qv-box{width:min(720px,100%)}
+.qv-body{overflow:auto;-webkit-overflow-scrolling:touch;padding:0 18px 18px}
+.qv-head{background:var(--navy);color:#fff;margin:0 -18px 14px;padding:18px 64px 16px 18px}
+.qv-head h3{margin:0;font-size:1.15rem;color:#fff;font-weight:900}
+.qv-head p{margin:3px 0 0;font-size:.82rem;opacity:.88}
+.qv-body h4{margin:14px 0 6px;font-size:.74rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.qv-data{margin:0;font-size:.88rem;color:var(--navy);line-height:1.5}
+.qv-table{width:100%;border-collapse:collapse;font-size:.86rem;color:var(--navy)}
+.qv-table th,.qv-table td{padding:7px 5px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.qv-table th{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.qv-table .num{text-align:right;white-space:nowrap}
+.qv-table small{display:block;color:var(--muted)}
+.qv-sum{margin-top:8px;color:var(--navy)}
+.qv-sum div{display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:.9rem}
+.qv-sum .total{font-weight:900;font-size:1.05rem;border-top:2px solid var(--navy);margin-top:6px;padding-top:8px}
+.qv-foot{font-size:.78rem;color:var(--muted);margin:12px 0 0}
+.inapp-note{background:#FFF7E0;border:1px solid #FFD66B;border-radius:14px;padding:12px 14px;margin:0 0 14px;font-size:.88rem;color:var(--navy);line-height:1.45}
+.inapp-note strong{display:block;margin-bottom:2px}
+.inapp-note .inapp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.inapp-note .btn{padding:.55rem .9rem;font-size:.86rem}
 .card-tag{
   position:absolute;left:10px;top:10px;max-width:calc(100% - 20px);padding:.18rem .6rem;border-radius:999px;background:rgba(255,255,255,.92);
   color:var(--navy);font-size:.7rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -968,6 +989,13 @@ body.no-scroll{position:fixed;left:0;right:0;width:100%}   /* top se fija desde 
     <button type="button" class="icon-btn pv-close" data-action="close-photo" aria-label="Cerrar foto"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>
     <img id="pvImg" src="data:," alt="">
     <div class="pv-info"><strong id="pvTitle"></strong><span id="pvPrice"></span></div>
+  </div>
+</div>
+<!-- Cotización en pantalla (se usa cuando el navegador no puede abrir o descargar el PDF) -->
+<div class="photo-viewer" id="quoteViewer" role="dialog" aria-modal="true" aria-label="Cotización" hidden>
+  <div class="pv-box qv-box">
+    <button type="button" class="icon-btn pv-close" data-action="close-quote-view" aria-label="Cerrar cotización"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>
+    <div class="qv-body" id="qvBody"></div>
   </div>
 </div>
 <div class="overlay" id="overlay" data-action="close-cart"></div>
@@ -2299,6 +2327,7 @@ function renderQuoteResult() {
       ${summaryRows(q).map(([a, b]) => `<div class="row"><span>${esc(a)}</span><span>${esc(b)}</span></div>`).join('')}
       <div class="row total"><span>${totalLabel(q.totals)}</span><span>${clp(q.totals.total)}</span></div>
     </div>
+    ${IN_APP ? inAppNote(false) : ''}
     <div class="q-actions">
       <button type="button" class="btn btn-navy" data-action="q-download"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>Descargar cotización PDF</button>
       <button type="button" class="btn btn-outline" data-action="q-view"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>Visualizar cotización</button>
@@ -2312,13 +2341,113 @@ function renderQuoteResult() {
 
 function downloadQuote() {
   if (!currentQuote) return;
+  if (IN_APP) { openQuoteViewer(true); return; }   // Instagram/Facebook no permiten descargar archivos
   downloadFile(currentQuote.filename, currentQuote.blob, 'application/pdf');
   toast('Descargando ' + currentQuote.filename);
 }
 function viewQuote() {
   if (!currentQuote) return;
+  if (IN_APP) { openQuoteViewer(false); return; }  // no pueden abrir el PDF: se muestra en pantalla
   const w = window.open(currentQuote.url, '_blank');
-  if (!w) toast('Tu navegador bloqueó la vista previa. Usa «Descargar cotización PDF».', 'error');
+  if (!w) openQuoteViewer(false);
+}
+
+/* ---------------------------------------------------------------------------
+   Navegadores dentro de apps (Instagram, Facebook, TikTok…): no abren ventanas
+   nuevas ni descargan archivos. Se muestra la cotización en pantalla y se ofrece
+   abrir la página en Chrome/Safari con el mismo pedido (?pedido=id:cant,…).
+   ------------------------------------------------------------------------- */
+const UA = navigator.userAgent || '';
+const IN_APP = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|FB4A|Messenger|Line\/|TikTok|musical_ly|BytedanceWebview|Snapchat|Twitter|LinkedInApp/i.test(UA)
+  || /[?&]inapp=1\b/.test(location.search);      // ?inapp=1 permite probarlo en un computador
+const IS_ANDROID = /Android/i.test(UA);
+const IS_IOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const APP_NAME = /Instagram/i.test(UA) ? 'Instagram' : /FBAN|FBAV|FB_IAB|FBIOS|FB4A|Messenger/i.test(UA) ? 'Facebook' : /TikTok|musical_ly|Bytedance/i.test(UA) ? 'TikTok' : 'esta app';
+
+/** Enlace a esta misma página con el pedido actual (solo productos y cantidades; nunca datos personales). */
+function cartLink() {
+  const u = new URL(location.href);
+  u.hash = ''; u.searchParams.delete('inapp'); u.searchParams.delete('pedido');
+  if (cart.size) u.searchParams.set('pedido', [...cart.entries()].map(([id, q]) => id + ':' + q).join(','));
+  return u.toString();
+}
+function chromeIntent(link) {
+  const u = new URL(link);
+  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.replace(':', '')};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(link)};end`;
+}
+/** Abre la página en el navegador del teléfono (Android: Chrome; iPhone: Safari). */
+function openExternal() {
+  const link = cartLink();
+  if (IS_ANDROID && /^https?:/.test(link)) { location.href = chromeIntent(link); return; }
+  if (IS_IOS && /^https?:/.test(link)) { location.href = 'x-safari-' + link; return; }
+  copyLink();
+}
+async function copyLink() {
+  const link = cartLink();
+  let ok = false;
+  try { await navigator.clipboard.writeText(link); ok = true; } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = link; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;top:0';
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    ta.remove();
+  }
+  toast(ok ? 'Enlace copiado. Pégalo en Chrome o Safari para abrir tu pedido.' : 'No se pudo copiar. Usa el menú ••• › «Abrir en el navegador».', ok ? 'ok' : 'error');
+}
+function inAppNote(forDownload) {
+  const menu = IS_IOS ? 'toca <b>•••</b> (arriba a la derecha) › <b>«Abrir en el navegador externo»</b>' : 'toca <b>⋮</b> (arriba a la derecha) › <b>«Abrir en Chrome»</b>';
+  return `<div class="inapp-note" role="note"><strong>${forDownload ? 'El navegador de ' + esc(APP_NAME) + ' no permite descargar el PDF' : 'Estás usando el navegador de ' + esc(APP_NAME)}</strong>
+    Puedes ver tu cotización aquí y enviar el pedido por WhatsApp. Para <b>descargar o compartir el PDF</b>, abre la página en tu navegador (${menu}). Tu pedido se mantiene; solo deberás ingresar tus datos de nuevo.
+    <div class="inapp-actions"><button type="button" class="btn btn-navy" data-action="open-external">Abrir en ${IS_IOS ? 'Safari' : 'Chrome'}</button>
+    <button type="button" class="btn btn-outline" data-action="copy-link">Copiar enlace</button></div></div>`;
+}
+/** Muestra la cotización en pantalla, con el mismo contenido del PDF. */
+let quoteViewOpener = null;
+function openQuoteViewer(forDownload) {
+  const q = currentQuote;
+  if (!q) return;
+  const c = q.customer;
+  const data = [`<b>${esc(c.name)}</b>`, c.rut && 'RUT: ' + esc(c.rut), 'Teléfono: ' + esc(c.phone), c.email && 'Correo: ' + esc(c.email),
+    'Entrega: ' + (c.mode === 'despacho' ? 'Despacho a domicilio' : 'Retiro'),
+    c.mode === 'despacho' ? 'Dirección: ' + esc(c.address + (c.commune ? ', ' + c.commune : '')) : (c.commune ? 'Comuna: ' + esc(c.commune) : ''),
+    c.notes && 'Observaciones: ' + esc(c.notes)].filter(Boolean).join('<br>');
+  $('#qvBody').innerHTML = `
+    <div class="qv-head"><h3>Cotización N° ${esc(q.id)}</h3>
+      <p>${esc(BUSINESS_NAME)} · Emitida el ${fmtDateTime(q.date)}${q.validUntil ? ` · válida hasta el ${fmtDate(q.validUntil)}` : ''}</p></div>
+    ${IN_APP ? inAppNote(forDownload) : ''}
+    <h4>Cliente</h4><p class="qv-data">${data}</p>
+    <h4>Productos</h4>
+    <table class="qv-table"><thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Subtotal</th></tr></thead>
+      <tbody>${q.items.map(it => `<tr><td>${esc(it.n)}${it.meta ? `<small>${esc(it.meta)}</small>` : ''}</td><td class="num">${esc(it.qtyText)} ${it.unit}</td><td class="num">${esc(it.priceText)}</td><td class="num">${clp(it.sub)}</td></tr>`).join('')}</tbody></table>
+    <div class="qv-sum">${summaryRows(q).map(([a, b]) => `<div><span>${esc(a)}</span><span>${esc(b)}</span></div>`).join('')}
+      <div class="total"><span>${totalLabel(q.totals)}</span><span>${clp(q.totals.total)}</span></div></div>
+    <p class="qv-foot">${q.totals.hasKg ? 'Los productos por kg se ajustan al peso real. ' : ''}Esta cotización no es un pedido confirmado: ${esc(BUSINESS_NAME)} te confirmará disponibilidad, total final y entrega por WhatsApp.</p>
+    <div class="q-actions" style="margin-top:14px"><button type="button" class="btn btn-wa" data-action="q-whatsapp"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg>Enviar pedido por WhatsApp</button>
+      <button type="button" class="btn btn-light" data-action="close-quote-view">Volver</button></div>`;
+  quoteViewOpener = document.activeElement;
+  $('#quoteViewer').hidden = false;
+  $('#qvBody').scrollTop = 0;
+  $('#quoteViewer .pv-close').focus();
+}
+function closeQuoteViewer() {
+  if ($('#quoteViewer').hidden) return;
+  $('#quoteViewer').hidden = true;
+  if (quoteViewOpener && quoteViewOpener.focus) quoteViewOpener.focus({ preventScroll: true });
+  quoteViewOpener = null;
+}
+/** Si la página se abrió con ?pedido=…, carga ese pedido (viene de «Abrir en Chrome/Safari»). */
+function restoreCartFromUrl() {
+  const u = new URL(location.href), raw = u.searchParams.get('pedido');
+  if (raw === null) return false;
+  u.searchParams.delete('pedido');
+  history.replaceState(null, '', u.pathname + (u.searchParams.toString() ? '?' + u.searchParams : '') + u.hash);
+  let n = 0;
+  raw.split(',').forEach(pair => {
+    const [id, q] = pair.split(':'), p = byId(id), qty = Number(q);
+    if (p && p.active !== false && !askPrice(p) && qty > 0 && qty < 1000) { if (!n) cart.clear(); cart.set(id, qty); n++; }
+  });
+  if (n) saveCart();
+  return n > 0;
 }
 /** Comparte el archivo con Web Share API; si no es compatible, lo descarga para adjuntarlo manualmente. */
 async function shareQuote() {
@@ -2334,6 +2463,7 @@ async function shareQuote() {
       if (e && e.name === 'AbortError') return;     // el cliente canceló
     }
   }
+  if (IN_APP) { openQuoteViewer(true); return; }
   downloadQuote();
   $('#quoteShareNote').textContent = 'Este navegador no permite compartir archivos directamente. Descargamos el PDF: ábrelo o adjúntalo manualmente en WhatsApp (clip › Documento).';
 }
@@ -2350,7 +2480,12 @@ function waNumber() {
 function waUrl(text) {
   return `https://wa.me/${waNumber()}?text=${encodeURIComponent(text)}`;
 }
-function openWhatsApp(text) { window.open(waUrl(text), '_blank', 'noopener'); }
+function openWhatsApp(text) {
+  const url = waUrl(text);
+  // En Instagram/Facebook las ventanas nuevas se bloquean: se abre en la misma pestaña
+  if (IN_APP) { location.href = url; return; }
+  window.open(url, '_blank', 'noopener');
+}
 
 /** Pedido rápido (sin cotización ni datos personales). */
 function buildOrderMessage() {
@@ -2766,6 +2901,9 @@ function bindEvents() {
       case 'open-cart': closeNav(); return openCart('cart');
       case 'close-cart': return closeCart();
       case 'close-photo': return closePhoto();
+      case 'close-quote-view': return closeQuoteViewer();
+      case 'open-external': return openExternal();
+      case 'copy-link': return copyLink();
       case 'close-cart-catalog': closeCart(); return goToCatalog();
       case 'clear-cart': return clearCart();
       case 'send-order': return sendOrder();
@@ -2795,6 +2933,7 @@ function bindEvents() {
     if (ev.key === 'Enter' && ev.target.dataset && ev.target.dataset.qty) { ev.preventDefault(); ev.target.blur(); }
     if (ev.key === 'Escape') {
       if (!$('#photoViewer').hidden) { closePhoto(); return; }
+      if (!$('#quoteViewer').hidden) { closeQuoteViewer(); return; }
       if ($('#cartDrawer').classList.contains('open')) { closeCart(); return; }
       closeNav();
     }
@@ -2836,9 +2975,11 @@ function init() {
   if (prefs && prefs.view === 'list') ui.view = 'list';
   $$('.view-toggle [data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === ui.view)));
   loadCart();
+  const restored = restoreCartFromUrl();   // pedido traído desde Instagram/Facebook
   renderMascots();
   bindEvents();
   renderAll();
+  if (restored) { openCart('cart'); toast('Recuperamos tu pedido. Continúa con «Generar cotización».'); }
   if (state.source === 'local') {
     document.body.insertAdjacentHTML('afterbegin', '<div class="preview-banner" role="note">Vista previa con cambios del administrador guardados en este navegador (aún no publicados). Los clientes solo verán los cambios cuando les envíes el archivo actualizado.</div>');
   }
